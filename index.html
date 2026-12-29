@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设备点巡检 · Inspeksi</title>
+<style>
+body{margin:auto;max-width:700px;padding:18px;background:#eef4f5;color:#14394a;font:16px/1.5 system-ui}
+form,article{padding:18px;background:white;border-radius:14px;margin:12px 0}
+label{display:block;margin:10px 0}
+input,select,textarea,button{box-sizing:border-box;width:100%;padding:11px;border:1px solid #aac1c5;border-radius:8px;font:inherit}
+button{background:#006d66;color:white;font-weight:bold;cursor:pointer}
+section{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+article{white-space:pre-wrap;overflow-wrap:anywhere}
+strong{color:#a63215}
+</style>
+<h1>设备点巡检 · Inspeksi</h1>
+仅保存在本机浏览器，请定期导出。<br>Data lokal saja. Ekspor secara berkala.
+<form id="log">
+<label>设备编号 / ID alat<input name="device" required maxlength="80"></label>
+<section><label>巡检人 / Petugas<input name="inspector" required maxlength="60"></label>
+<label>班次 / Shift<select name="shift"><option>白班 / Siang</option><option>夜班 / Malam</option></select></label></section>
+<div id="items"></div>
+<label>异常说明 / Catatan<textarea name="note" rows="2"></textarea></label>
+<button>保存记录 / Simpan</button>
+</form>
+<p id="message" role="status"></p>
+<button id="download">导出 JSON / Ekspor</button>
+<h2>记录 / Riwayat</h2><div id="historyList"></div>
+<script>
+'use strict';
+    function localDateString() { return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+    function normalizeShift(value) {
+      const migrated = { "白班": "长白班", "中班": "甲班", "夜班": "丙班" }[value];
+      return migrated || (["长白班", "甲班", "乙班", "丙班", "上午", "下午", "夜一", "夜二", "白班 / Siang", "夜班 / Malam"].includes(value) ? value : "长白班");
+    }
+    function statsOf(state) {
+      const checks = Object.values(state.checks);
+      const normal = checks.filter(item => item.status === "normal").length;
+      const abnormal = checks.filter(item => item.status === "abnormal").length;
+      const na = checks.filter(item => item.status === "na").length;
+      const otherAbnormal = (state.otherHazards || []).length;
+      return { normal, abnormal: abnormal + otherAbnormal, standardAbnormal: abnormal, otherAbnormal, na, done: normal + abnormal + na, pending: checks.length - normal - abnormal - na };
+    }
+const labels=['油位 / Level oli','泄漏 / Kebocoran','异响 / Suara abnormal','温度 / Suhu'];
+const statuses={normal:'正常 / Normal',abnormal:'异常 / Abnormal',na:'不适用 / N/A'};
+const log=document.querySelector('#log');
+const message=document.querySelector('#message');
+const key='inspection.records.v1';
+for(const [i,title] of labels.entries()){
+  const label=document.createElement('label');
+  label.textContent=title;
+  const select=document.createElement('select');
+  select.required=true;
+  select.name='check'+i;
+  select.add(new Option('请选择 / Pilih',''));
+  for(const [value,text] of Object.entries(statuses)) select.add(new Option(text,value));
+  label.append(select);
+  document.querySelector('#items').append(label);
+}
+const device=new URLSearchParams(location.search).get('device') || '';
+log.elements.device.defaultValue=device.slice(0,80);
+function records(){return JSON.parse(localStorage.getItem(key)||'[]')}
+function render(){
+  const list=document.querySelector('#historyList');
+  list.replaceChildren();
+  for(const row of records()){
+    const card=document.createElement('article');
+    const title=document.createElement(statsOf(row).abnormal?'strong':'b');
+    title.textContent=row.device+' · '+new Date(row.time).toLocaleString();
+    card.append(title,'\n'+row.inspector+' · '+row.shift+'\n'+
+      row.checks.map(c=>c.label+' — '+statuses[c.status]).join('\n')+'\n'+row.note);
+    list.append(card);
+  }
+}
+log.onsubmit=event=>{
+  event.preventDefault();
+  const data=new FormData(log);
+  const field=name=>data.get(name).trim();
+  const row={device:field('device'),inspector:field('inspector'),shift:normalizeShift(field('shift')),
+    date:localDateString(),time:new Date().toISOString(),note:field('note'),
+    checks:labels.map((label,i)=>({label,status:field('check'+i)}))};
+  if(!row.device||!row.inspector){message.textContent='请填写编号和姓名 / Lengkapi ID dan nama';return}
+  if(statsOf(row).abnormal&&!row.note){message.textContent='异常必须说明 / Jelaskan kondisi abnormal';return}
+  try{localStorage.setItem(key,JSON.stringify([row,...records()]))}
+  catch{message.textContent='保存失败 / Gagal menyimpan';return}
+  log.reset();
+  render();
+  message.textContent='已保存 / Tersimpan';
+};
+document.querySelector('#download').onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(records(),null,2)],{type:'application/json'}));
+  link.download='inspection-'+localDateString()+'.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+};
+try{render()}catch{message.textContent='本地记录不可用 / Data tidak tersedia'}
+</script></html>
